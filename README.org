@@ -1,7 +1,7 @@
 #+author: Naoya Yamashita
 
-#+html: <p align="center"><img src="docs/assets/banner.png" alt="google-api.el: Use Google APIs from Emacs with OAuth2 sign-in and async calls" width="880"></p>
-#+html: <p align="center"><strong>Use Google APIs from Emacs with OAuth2 sign-in and async calls</strong></p>
+#+html: <p align="center"><img src="docs/assets/banner.png" alt="google-api.el: Token classes for Google APIs in Emacs Lisp, an early start on a client" width="880"></p>
+#+html: <p align="center"><strong>Token classes for Google APIs in Emacs Lisp, an early start on a client</strong></p>
 #+html: <p align="center"><a href="https://github.com/conao3/google-api.el/actions/workflows/test.yml"><img src="https://github.com/conao3/google-api.el/actions/workflows/test.yml/badge.svg?branch=master" alt="CI"></a> <a href="https://elispore.conao3.com/?q=repo:conao3/google-api.el"><img src="https://img.shields.io/static/v1?label=elispore&amp;message=google-api.el&amp;color=c96442" alt="Elispore"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/google-api.el" alt="License"></a> <a href="google-api.el"><img src="https://img.shields.io/badge/Emacs-27.1%2B-7F5AB6" alt="Emacs 27.1+"></a> <a href="https://github.com/conao3/google-api.el/stargazers"><img src="https://img.shields.io/github/stars/conao3/google-api.el?style=flat" alt="GitHub stars"></a></p>
 #+html: <p align="center"><a href="#installation">Installation</a> | <a href="#usage">Usage</a> | <a href="#license">License</a></p>
 #+html: <h1>google-api.el</h1>
