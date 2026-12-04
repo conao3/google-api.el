@@ -26,15 +26,26 @@
 
 (require 'google-api)
 
-(defclass google-calendar-api-token (google-api-token)
-  ((api-url       :initform "https://www.googleapis.com/calendar/v3")
-   (auth-url      :initform "https://accounts.google.com/o/oauth2/auth")
-   (token-url     :initform "https://www.googleapis.com/oauth2/v3/token")
+(defclass google-api-calendar-token (google-api-token)
+  ((api-url :initform "https://www.googleapis.com/calendar/v3")
+   (auth-url :initform "https://accounts.google.com/o/oauth2/auth")
+   (token-url :initform "https://www.googleapis.com/oauth2/v3/token")
 
-   (client-id     :initarg :client-id)
+   (client-id :initarg :client-id)
    (client-secret :initarg :client-secret)
-   (scope         :initarg :scope :initform "https://www.googleapis.com/auth/calendar"))
-  "Google calendar api token class.")
+   (scope :initarg :scope :initform "https://www.googleapis.com/auth/calendar"))
+  "Store credentials for the Google Calendar API.")
+
+(define-obsolete-function-alias 'google-calendar-api-token
+  #'google-api-calendar-token "0.0.2")
+
+(define-obsolete-function-alias 'google-calendar-api-token-p
+  #'google-api-calendar-token-p "0.0.2")
+
+(put 'google-calendar-api-token 'cl--class
+     (cl-find-class 'google-api-calendar-token))
+(put 'google-calendar-api-token 'cl-deftype-satisfies
+     (get 'google-api-calendar-token 'cl-deftype-satisfies))
 
 (provide 'google-calendar-api)
 

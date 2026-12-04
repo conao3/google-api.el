@@ -10,7 +10,7 @@ EMACS        ?= emacs
 
 ##################################################
 
-.PHONY: all help build test lint clean
+.PHONY: all help build test lint check clean
 
 all: help
 
@@ -22,6 +22,7 @@ help:
 	$(info   - make build    # Compile Elisp files)
 	$(info   - make test     # Compile Elisp files and test $(PACKAGE_NAME))
 	$(info   - make lint     # Lint Elisp files)
+	$(info   - make check    # Run lint and tests)
 	$(info )
 	$(info Cleaning)
 	$(info ========)
@@ -40,7 +41,10 @@ lint:
 	keg lint
 
 test: build
-	keg exec $(EMACS) --batch -l $(PACKAGE_NAME)-tests.el -f cort-test-run
+	keg exec $(EMACS) --batch -l test/$(PACKAGE_NAME)-tests.el -f cort-test-run
+
+check: lint
+	$(MAKE) test
 
 clean:
 	keg clean

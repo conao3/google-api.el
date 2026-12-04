@@ -15,9 +15,6 @@ jobs:
           - '27.1'
           - '31.1'
           - 'snapshot'
-        include:
-          - emacs_version: 'snapshot'
-            allow_failure: true
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
@@ -29,10 +26,5 @@ jobs:
           git clone --depth 1 https://github.com/conao3/keg.el "$HOME/.keg"
           echo "$HOME/.keg/bin" >> "$GITHUB_PATH"
 
-      - name: Run tests
-        if: matrix.allow_failure != true
-        run: 'make test'
-
-      - name: Run tests (allow failure)
-        if: matrix.allow_failure == true
-        run: 'make test || true'
+      - name: Run lint and tests
+        run: make check

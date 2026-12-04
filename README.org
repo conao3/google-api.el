@@ -1,7 +1,7 @@
 #+author: Naoya Yamashita
 
-#+html: <p align="center"><img src="docs/assets/banner.png" alt="google-api.el: Token classes for Google APIs in Emacs Lisp, an early start on a client" width="880"></p>
-#+html: <p align="center"><strong>Token classes for Google APIs in Emacs Lisp, an early start on a client</strong></p>
+#+html: <p align="center"><img src="docs/assets/banner.png" alt="google-api.el" width="880"></p>
+#+html: <p align="center"><strong>Generate Google REST API clients from Discovery documents in Emacs Lisp</strong></p>
 #+html: <p align="center"><a href="https://github.com/conao3/google-api.el/actions/workflows/test.yml"><img src="https://github.com/conao3/google-api.el/actions/workflows/test.yml/badge.svg?branch=master" alt="CI"></a> <a href="https://elispore.conao3.com/?q=repo:conao3/google-api.el"><img src="https://img.shields.io/static/v1?label=elispore&amp;message=google-api.el&amp;color=c96442" alt="Elispore"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/google-api.el" alt="License"></a> <a href="google-api.el"><img src="https://img.shields.io/badge/Emacs-27.1%2B-7F5AB6" alt="Emacs 27.1+"></a> <a href="https://github.com/conao3/google-api.el/stargazers"><img src="https://img.shields.io/github/stars/conao3/google-api.el?style=flat" alt="GitHub stars"></a></p>
 #+html: <p align="center"><a href="#installation">Installation</a> | <a href="#usage">Usage</a> | <a href="#license">License</a></p>
 #+html: <h1>google-api.el</h1>
@@ -10,20 +10,20 @@ Google API client library for Emacs.
 
 * Overview
 
-google-api.el provides a foundation for interacting with Google APIs from Emacs. It handles OAuth2 authentication and offers a clean interface for making API requests.
+google-api.el reads Google REST Discovery documents and builds callable Emacs Lisp functions for the methods they describe.
 
 ** Features
 
-- OAuth2 authentication support via =oauth2-request=
-- Async/await pattern for non-blocking API calls
-- Extensible class-based design using EIEIO
-- Google Calendar API submodule included
+- Nested resources, method IDs, and JSON schemas from Discovery documents
+- Synchronous calls and asynchronous completion callbacks
+- OAuth2-authenticated requests and a Calendar token class
 
 * Requirements
 
 - Emacs 27.1 or later
+- [[https://elpa.gnu.org/packages/oauth2.html][oauth2]] (0.18.4+)
 - [[https://github.com/conao3/oauth2-request.el][oauth2-request]] (1.0.0+)
-- [[https://github.com/chuntaro/emacs-async-await][async-await]] (1.1+)
+- [[https://github.com/tkf/emacs-request][request]] (0.3.3+)
 
 * Installation
 
@@ -51,16 +51,28 @@ Clone this repository and add it to your =load-path=:
 
 * Usage
 
-The package provides a base class =google-api-token= that can be extended for specific Google APIs. The included =google-calendar-api= module demonstrates this pattern:
+Fetch a trusted Discovery document and select a generated function by its method ID. This example reads events from the primary calendar using an existing =oauth2-token= with Calendar read access.
 
 #+begin_src emacs-lisp
-(require 'google-calendar-api)
+(require 'google-api)
 
-;; Create a token instance with your OAuth2 credentials
-(setq my-token (google-calendar-api-token
-                :client-id "your-client-id"
-                :client-secret "your-client-secret"))
+(let* ((discovery (google-api-fetch-discovery
+                   "https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest"))
+       (methods (google-api-generate-methods discovery))
+       (list-events (cdr (assoc "calendar.events.list" methods))))
+  (funcall list-events '(("calendarId" . "primary") ("maxResults" . 10))
+           :token my-oauth2-token
+           :callback (lambda (data condition)
+                       (if condition
+                           (message "%s" (error-message-string condition))
+                         (message "%S" (gethash "items" data))))))
 #+end_src
+
+Use =google-api-parse-discovery= to read a document already available as JSON text. It keeps the =schemas= object and the =$ref= fields for inspection. Generated functions use string-keyed parameter alists, accept vectors or lists for repeated query parameters, and support simple path variables and slash-preserving resource names. Pass Lisp JSON data through =:body= for methods that take a body.
+
+Omit =:callback= for a synchronous call. JSON objects become hash tables, arrays become vectors, and an empty response returns nil. HTTP errors include the status code and any decoded error body. Transport and JSON parsing errors have their own condition types.
+
+The Calendar module provides =google-api-calendar-token=, an EIEIO wrapper that can carry an existing credential via =:token=. The former constructor name =google-calendar-api-token= remains available for existing callers.
 
 * Contributing
 
@@ -68,10 +80,10 @@ Contributions are welcome. Please feel free to submit issues and pull requests.
 
 ** Development Setup
 
-Install [[https://github.com/conao3/keg][keg]] for testing:
+Install [[https://github.com/conao3/keg.el][keg]], Python 3, and curl for testing. The HTTP tests use a server bound to loopback.
 
 #+begin_src shell
-git clone https://github.com/conao3/keg ~/.keg
+git clone https://github.com/conao3/keg.el ~/.keg
 export PATH="$HOME/.keg/bin:$PATH"
 #+end_src
 
@@ -80,7 +92,7 @@ export PATH="$HOME/.keg/bin:$PATH"
 #+begin_src shell
 git checkout -b your-feature-branch
 # Make your changes
-make test
+make check
 git commit -am "Description of changes"
 #+end_src
 
