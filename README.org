@@ -15,6 +15,7 @@ google-api.el reads Google REST Discovery documents and builds callable Emacs Li
 ** Features
 
 - Nested resources, method IDs, and JSON schemas from Discovery documents
+- Local Discovery files and optional generation of selected methods
 - Synchronous calls and asynchronous completion callbacks
 - OAuth2-authenticated requests and a Calendar token class
 
@@ -68,7 +69,17 @@ Fetch a trusted Discovery document and select a generated function by its method
                          (message "%S" (gethash "items" data))))))
 #+end_src
 
-Use =google-api-parse-discovery= to read a document already available as JSON text. It keeps the =schemas= object and the =$ref= fields for inspection. Generated functions use string-keyed parameter alists, accept vectors or lists for repeated query parameters, and support simple path variables and slash-preserving resource names. Pass Lisp JSON data through =:body= for methods that take a body.
+For offline client generation, use =google-api-read-discovery-file= to read a local UTF-8 JSON file, or =google-api-parse-discovery= if you already have the JSON text. Both preserve the =schemas= object and =$ref= fields. Client generation itself does not make HTTP requests.
+
+#+begin_src emacs-lisp
+(google-api-generate-methods
+ (google-api-read-discovery-file "calendar-v3.json")
+ :method-ids '("calendar.events.list" "calendar.events.get"))
+#+end_src
+
+Leave out =:method-ids= to generate all methods. If you supply a list, only the selected methods' paths and parameters are compiled; a missing ID is a Discovery error. Results are sorted by method ID.
+
+Generated functions use string-keyed parameter alists, accept vectors or lists for repeated query parameters, and support simple path variables and slash-preserving resource names. Literal =.= and =..= path segments are rejected to avoid sending requests to a different route after HTTP path normalization. Pass Lisp JSON data through =:body= for methods that take a body.
 
 Omit =:callback= for a synchronous call. JSON objects become hash tables, arrays become vectors, and an empty response returns nil. HTTP errors include the status code and any decoded error body. Transport and JSON parsing errors have their own condition types.
 

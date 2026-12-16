@@ -47,7 +47,10 @@
           (let ((deadline (+ (float-time) 5)))
             (while (and (process-live-p server)
                         (< (float-time) deadline)
-                        (with-current-buffer output (not (search-forward "\n" nil t))))
+                        (with-current-buffer output
+                          (save-excursion
+                            (goto-char (point-min))
+                            (not (search-forward "\n" nil t)))))
               (accept-process-output server 0.05)))
           (let ((port (with-current-buffer output
                         (string-to-number (buffer-string)))))
@@ -160,6 +163,103 @@
 (defconst google-api-test--generated-request
   '("http://127.0.0.1/api/a/b%3Fc:suffix" :method "GET" :query (("flag" . "false"))
     :body nil :token nil :callback nil :timeout 30))
+
+(defconst google-api-test--local-discovery
+  "{\"baseUrl\":\"http://127.0.0.1/mock\",
+    \"schemas\":{\"Item\":{\"description\":\"青\"}},
+    \"methods\":{\"status\":{\"id\":\"sample.status\",\"httpMethod\":\"GET\",\"path\":\"status\"}},
+    \"resources\":{\"items\":{\"methods\":{
+      \"get\":{\"id\":\"sample.items.get\",\"httpMethod\":\"GET\",\"path\":\"items/{+name}\",
+        \"parameters\":{\"tag\":{\"location\":\"query\",\"repeated\":true},
+                        \"name\":{\"location\":\"path\"}}},
+      \"unsupported\":{\"id\":\"sample.items.unsupported\",\"httpMethod\":\"GET\",
+        \"path\":\"items/{name=*}\"}}}}}")
+
+(defun google-api-test--with-discovery-file (text function &optional coding)
+  "Write TEXT using CODING to a temporary file and call FUNCTION on it."
+  (let ((file (make-temp-file "google-api-discovery-" nil ".json")))
+    (unwind-protect
+        (progn
+          (let ((coding-system-for-write (or coding 'utf-8)))
+            (write-region text nil file nil 'silent))
+          (funcall function (google-api-read-discovery-file file)))
+      (delete-file file))))
+
+(defun google-api-test--local-call (doc)
+  "Generate methods from DOC and return the mock request for one of them."
+  (let* ((methods (google-api-generate-methods
+                   doc :method-ids '("sample.status" "sample.items.get" "sample.status")))
+         (get (cdr (assoc "sample.items.get" methods))))
+    (list (mapcar #'car methods)
+          (gethash "description" (gethash "Item" (gethash "schemas" doc)))
+          (cl-letf (((symbol-function 'google-api--request) #'list))
+            (funcall get '(("name" . "group/v1.2") ("tag" . ("a" "b"))))))))
+
+(cort-deftest google-api-local-discovery
+  '((:equal
+     (google-api-test--with-discovery-file google-api-test--local-discovery
+                                          #'google-api-test--local-call
+                                          'utf-8-with-signature)
+     '(("sample.items.get" "sample.status") "青"
+      ("http://127.0.0.1/mock/items/group/v1.2" :method "GET"
+       :query (("tag" . "a") ("tag" . "b")) :body nil :token nil :callback nil :timeout 30)))
+    (:equal
+     (google-api-test--with-discovery-file "{\"baseUrl\":\"http://localhost\"}"
+                                          (lambda (document) (gethash "baseUrl" document)))
+     "http://localhost")
+    (:cort-error google-api-discovery-error
+     (google-api-test--with-discovery-file "[]" #'identity))
+    (:cort-error google-api-discovery-error
+     (google-api-read-discovery-file "/ssh:example.invalid:/discovery.json"))
+    (:cort-error google-api-discovery-error
+     (google-api-generate-methods
+      (google-api-parse-discovery google-api-test--local-discovery)))
+    (:equal
+     (google-api-test--condition
+      (lambda ()
+        (google-api-generate-methods
+         (google-api-parse-discovery google-api-test--local-discovery)
+         :method-ids '("sample.status" "sample.unknown"))))
+     '(google-api-discovery-error "Unknown method IDs: sample.unknown"))
+    (:cort-error google-api-parameter-error
+     (google-api-generate-methods
+      (google-api-parse-discovery google-api-test--local-discovery)
+      :method-ids '("sample.status" . "sample.items.get")))))
+
+(defun google-api-test--local-get (params)
+  "Invoke a generated method with PARAMS without sending requests."
+  (let ((get (cdar (google-api-generate-methods
+                    (google-api-parse-discovery google-api-test--local-discovery)
+                    :method-ids '("sample.items.get")))))
+    (cl-letf (((symbol-function 'google-api--request) #'list))
+      (funcall get params))))
+
+(defun google-api-test--invalid-path (method path)
+  "Generate a mock client using HTTP METHOD and PATH."
+  (let* ((doc (google-api-parse-discovery google-api-test--local-discovery))
+         (status (gethash "status" (gethash "methods" doc))))
+    (puthash "httpMethod" method status)
+    (puthash "path" path status)
+    (google-api-generate-methods doc :method-ids '("sample.status"))))
+
+(cort-deftest google-api-validation
+  '((:cort-error google-api-discovery-error (google-api-parse-discovery 42))
+    (:cort-error google-api-discovery-error (google-api-test--invalid-path "get" "items"))
+    (:cort-error google-api-discovery-error (google-api-test--invalid-path "GET" "items\\old"))
+    (:cort-error google-api-discovery-error (google-api-test--invalid-path "GET" "items\u0001"))
+    (:cort-error google-api-parameter-error (google-api-test--local-get ["name" "x"]))
+    (:cort-error google-api-parameter-error (google-api-test--local-get '(name . "x")))
+    (:cort-error google-api-parameter-error (google-api-test--local-get '((name . "x"))))
+    (:cort-error google-api-parameter-error
+     (google-api-test--local-get '(("name" . "x") ("tag" "a" . "b"))))
+    (:cort-error google-api-parameter-error
+     (let ((tag (list "first")))
+       (setcdr tag tag)
+       (google-api-test--local-get (list '("name" . "x") (cons "tag" tag)))))
+    (:cort-error google-api-parameter-error
+     (google-api-test--local-get '(("name" . "."))))
+    (:cort-error google-api-parameter-error
+     (google-api-test--local-get '(("name" . "group/../item"))))))
 
 (cort-deftest google-api-calendar
   '((:equal (oref (google-api-calendar-token) scope) "https://www.googleapis.com/auth/calendar")

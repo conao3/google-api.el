@@ -108,10 +108,24 @@
   "Parse JSON TEXT as a REST Discovery document.
 Return the document as a hash table with string keys.  The
 \"schemas\" member retains the schema definitions and \"$ref\" values."
+  (unless (stringp text)
+    (signal 'google-api-discovery-error '("Expected JSON text")))
   (condition-case err
       (google-api--validate-discovery (google-api--read-json text))
     ((json-error end-of-file end-of-buffer)
      (signal 'google-api-discovery-error (cdr err)))))
+
+(defun google-api-read-discovery-file (file)
+  "Read and parse the local UTF-8 Discovery document at FILE.
+File access errors retain their usual `file-error' condition."
+  (when (or (not (stringp file))
+            (file-remote-p file)
+            (file-remote-p default-directory))
+    (signal 'google-api-discovery-error '("Expected a local Discovery file")))
+  (with-temp-buffer
+    (let ((coding-system-for-read 'utf-8-auto))
+      (insert-file-contents file))
+    (google-api-parse-discovery (buffer-string))))
 
 (defun google-api--http-url-p (url)
   "Return non-nil for an absolute HTTP or HTTPS URL without user info."
@@ -153,6 +167,17 @@ Return the document as a hash table with string keys.  The
    ((eq value :json-false) "false")
    (t (signal 'google-api-parameter-error '("Expected a scalar value")))))
 
+(defun google-api--validate-parameters (params)
+  "Require PARAMS to be an alist with nonempty string keys."
+  (unless (and (proper-list-p params)
+               (cl-every (lambda (pair)
+                           (and (consp pair)
+                                (stringp (car pair))
+                                (not (string-empty-p (car pair)))))
+                         params))
+    (signal 'google-api-parameter-error
+            '("Expected a parameter alist with string keys"))))
+
 (defun google-api--query-parameters (definitions params)
   "Build query arguments from Discovery DEFINITIONS and caller PARAMS."
   (let (query)
@@ -173,7 +198,10 @@ Return the document as a hash table with string keys.  The
           (if (and (eq t (gethash "repeated" definition))
                    (or (vectorp value) (listp value)))
               (progn
-                (when (and (= (length value) 0)
+                (when (and (listp value) (not (proper-list-p value)))
+                  (signal 'google-api-parameter-error
+                          (list (format "Expected a proper list for %s" name))))
+                (when (and (zerop (length value))
                            (eq t (gethash "required" definition)))
                   (signal 'google-api-parameter-error
                           (list (format "Missing required parameter %s" name))))
@@ -264,8 +292,8 @@ Use CALLBACK for asynchronous completion and TIMEOUT to bound the request."
 
 (cl-defun google-api-fetch-discovery (url &key (timeout 30))
   "Fetch and parse a REST Discovery document at URL.
-TIMEOUT is in seconds.  To parse a local document, use
-`google-api-parse-discovery'."
+TIMEOUT is in seconds.  To parse a local file, use
+`google-api-read-discovery-file'."
   (unless (google-api--http-url-p url)
     (signal 'google-api-discovery-error '("Invalid Discovery URL")))
   (google-api--validate-discovery (google-api--request url :timeout timeout)))
@@ -274,9 +302,11 @@ TIMEOUT is in seconds.  To parse a local document, use
   "Build a callable method from BASE, SHARED parameters and METHOD."
   (let* ((verb (gethash "httpMethod" method))
          (path (gethash "path" method))
-         (definitions (copy-hash-table shared)))
+         (definitions (copy-hash-table shared))
+         (case-fold-search nil))
     (unless (and (stringp verb) (string-match-p "\\`[A-Z]+\\'" verb)
-                 (stringp path) (not (string-match-p "[?#[:space:]]" path))
+                 (stringp path)
+                 (not (string-match-p "[?#[:space:][:cntrl:]\\\\]" path))
                  (not (string-match-p "[{}]"
                                       (replace-regexp-in-string
                                        google-api--path-variable "" path))))
@@ -286,16 +316,25 @@ TIMEOUT is in seconds.  To parse a local document, use
              (google-api--object (gethash "parameters" method) "parameters"))
     (cl-function
      (lambda (&optional params &key (body nil body-p) token callback (timeout 30))
-       (google-api--request
-        (google-api--join-path base (google-api--expand-path path params))
-        :method verb :query (google-api--query-parameters definitions params)
-        :body (when body-p (encode-coding-string (json-encode body) 'utf-8))
-        :token token :callback callback :timeout timeout)))))
+       (google-api--validate-parameters params)
+       (let ((expanded (google-api--expand-path path params)))
+         ;; HTTP clients can normalize literal dot segments to a different path.
+         (when (string-match-p "\\(?:\\`\\|/\\)\\.\\.?\\(?:/\\|\\'\\)" expanded)
+           (signal 'google-api-parameter-error
+                   '("Dot segments are not allowed in API paths")))
+         (google-api--request
+          (google-api--join-path base expanded)
+          :method verb :query (google-api--query-parameters definitions params)
+          :body (when body-p (encode-coding-string (json-encode body) 'utf-8))
+          :token token :callback callback :timeout timeout))))))
 
-(cl-defun google-api-generate-methods (document &key endpoint)
+(cl-defun google-api-generate-methods (document &key endpoint method-ids)
   "Build an alist of (METHOD-ID . FUNCTION) from Discovery DOCUMENT.
 Use ENDPOINT as the full API base URL when supplied.  Send credentials
-only to endpoints and documents you trust.
+only to endpoints and documents you trust.  If METHOD-IDS is a nonempty
+list of method ID strings, generate only those methods and signal
+`google-api-discovery-error' if any ID is absent.  The alist is sorted by
+method ID, regardless of the order of METHOD-IDS.
 
 Each function accepts a string-keyed parameter alist and keyword
 arguments :body (a Lisp value accepted by `json-encode'), :token (an
@@ -307,9 +346,14 @@ Return decoded JSON in synchronous calls.  With :callback, return a
 `request' response and call the callback with (DATA CONDITION) upon
 completion.  Argument errors can signal before the request starts."
   (google-api--validate-discovery document)
+  (unless (and (proper-list-p method-ids)
+               (cl-every (lambda (id)
+                           (and (stringp id) (not (string-empty-p id))))
+                         method-ids))
+    (signal 'google-api-parameter-error '("Expected a list of method ID strings")))
   (let ((base (google-api--base-url document endpoint))
         (shared (make-hash-table :test 'equal))
-        (methods (make-hash-table :test 'equal))
+        (seen (make-hash-table :test 'equal))
         result)
     (maphash (lambda (name value)
                (puthash name (google-api--object value name) shared))
@@ -321,15 +365,20 @@ completion.  Argument errors can signal before the request starts."
               (let* ((method (google-api--object value name))
                      (id (gethash "id" method)))
                 (unless (and (stringp id) (not (string-empty-p id))
-                             (not (gethash id methods)))
+                             (not (gethash id seen)))
                   (signal 'google-api-discovery-error
                           (list (format "Missing or duplicate method ID for %s" name))))
-                (puthash id (google-api--make-method base shared method) methods)))
+                (puthash id t seen)
+                (when (or (null method-ids) (member id method-ids))
+                  (push (cons id (google-api--make-method base shared method)) result))))
             (google-api--object (gethash "methods" resource) "methods"))
            (maphash (lambda (name value) (visit (google-api--object value name)))
                     (google-api--object (gethash "resources" resource) "resources"))))
       (visit document))
-    (maphash (lambda (id function) (push (cons id function) result)) methods)
+    (let ((missing (cl-remove-if (lambda (id) (gethash id seen)) method-ids)))
+      (when missing
+        (signal 'google-api-discovery-error
+                (list (format "Unknown method IDs: %s" (string-join missing ", "))))))
     (sort result (lambda (a b) (string< (car a) (car b))))))
 
 (provide 'google-api)
