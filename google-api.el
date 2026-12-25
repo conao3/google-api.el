@@ -236,6 +236,7 @@ File access errors retain their usual `file-error' condition."
   "Decode RESPONSE or signal an API condition with its status and details."
   (let ((status (request-response-status-code response))
         (raw (request-response-data response))
+        (state (request-response-symbol-status response))
         (cause (request-response-error-thrown response)))
     (cond
      ((and status (not (<= 200 status 299)))
@@ -246,9 +247,9 @@ File access errors retain their usual `file-error' condition."
                 (list (format "HTTP %d%s" status
                               (if (stringp message) (concat ": " message) ""))
                       status data))))
-     ((or cause (null status))
+     ((or cause (null status) (eq state 'abort))
       (signal 'google-api-transport-error
-              (list (request-response-symbol-status response) cause)))
+              (list state cause)))
      ((and raw (not (string-blank-p raw)))
       (condition-case err
           (google-api--read-json raw)

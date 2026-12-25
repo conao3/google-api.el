@@ -104,6 +104,8 @@
                                              :refresh-token "mock-refresh"
                                              :token-url (concat base "/token")))
               (token (google-api-calendar-token :token credential))
+              (denied (google-api-test--condition
+                       (lambda () (funcall get '(("name" . "private")) :token token))))
               (created (funcall create '(("parent" . "catalog/demo"))
                                 :token token :body '(("name" . "青")))))
          (list (mapcar #'car methods)
@@ -118,6 +120,7 @@
                (cl-subseq bad-json 0 2)
                unavailable
                (funcall status)
+               (cl-subseq denied 0 3)
                (gethash "name" created)
                (gethash "authorized" created)
                (oauth2-token-access-token credential)))))))
@@ -127,11 +130,31 @@
     "object" "青/42" ["one two" "three"] "青/42" nil nil
     (google-api-http-error "HTTP 404: Item not found" 404)
     "Item not found" (google-api-json-error 200)
-    (google-api-http-error "HTTP 503" 503 nil) nil "青" t "mock-access"))
+    (google-api-http-error "HTTP 503" 503 nil) nil
+    (google-api-http-error "HTTP 403: Insufficient scope" 403) "青" t "mock-access"))
 
 (cort-deftest google-api-loopback
   '((:equal (google-api-test--exercise-server 'curl) google-api-test--server-result)
     (:equal (google-api-test--exercise-server 'url-retrieve) google-api-test--server-result)))
+
+(defun google-api-test--aborted-request ()
+  (with-temp-buffer
+    (let ((response (make-request-response :-buffer (current-buffer)
+                                           :status-code 200 :data "[42]"))
+          results)
+      (cl-letf (((symbol-function 'request)
+                 (lambda (_url &rest args)
+                   (request-abort response)
+                   (funcall (plist-get args :complete) :response response)
+                   response)))
+        (google-api--request "https://example.invalid/items"
+                             :callback (lambda (data failure)
+                                         (push (list data failure) results))))
+      results)))
+
+(cort-deftest google-api-abort
+  '((:equal (google-api-test--aborted-request)
+            '((nil (google-api-transport-error abort nil))))))
 
 (cort-deftest google-api-discovery
   '((:cort-error google-api-discovery-error (google-api-parse-discovery "[]"))

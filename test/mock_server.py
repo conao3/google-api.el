@@ -47,6 +47,9 @@ class Handler(BaseHTTPRequestHandler):
             })
         elif url.path == "/v1/status":
             self.send_payload(204)
+        elif (url.path == "/v1/items/private"
+              and self.headers.get("Authorization") == "Bearer mock-access"):
+            self.send_payload(403, {"error": {"message": "Insufficient scope"}})
         elif url.path == "/v1/items/missing":
             self.send_payload(404, {"error": {"message": "Item not found"}})
         elif url.path == "/v1/items/bad-response":
