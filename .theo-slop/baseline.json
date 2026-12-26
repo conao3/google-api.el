@@ -1,0 +1,34 @@
+{
+  "base": "8fd0ed79752056c4be7db118ca810adcae6d66ec",
+  "environment": "Codex Cloud Debian 13 x86_64, GNU Emacs 30.1 -Q --batch, Python 3.12.14, curl 8.14.1",
+  "dependencies": {
+    "ansi.el": "584be727097c9e34638d8c6161560de60202fb18",
+    "cort.el": "8c32160e9462d5214a5c2b9526a1b1c6bed13985",
+    "emacs-request": "c22e3c23a6dd90f64be536e176ea0ed6113a5ba6",
+    "oauth2-request.el": "cb85d1e2125920d4d7d69d4e4c6363136fe35099",
+    "oauth2": "GNU ELPA 0.19"
+  },
+  "command": "emacs -Q --batch -L . -L ansi.el -L cort.el -L emacs-request -L oauth2-request.el -L oauth2-0.19 -l test/google-api-tests.el -f cort-test-run",
+  "scope": "Dependency paths relative to temporary installation. Direct source load with both loopback backends. make test exited 2 because Keg is absent. No Keg build or lint.",
+  "clock": "Python time.perf_counter_ns around each fresh process including startup and teardown, after one warmup",
+  "wall_ns": [
+    1496326163,
+    1375349622,
+    1456055782,
+    1403709366,
+    1331466711,
+    1168345597,
+    1264151623,
+    1539911435,
+    1529883824,
+    1441710330
+  ],
+  "median_ns": 1422709848,
+  "total_ns": 14006910453,
+  "runs": 10,
+  "exit_code_each": 0,
+  "passed_each": 34,
+  "failed": 0,
+  "errored": 0,
+  "observed_flakes": 0
+}

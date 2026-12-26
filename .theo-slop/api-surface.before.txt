@@ -1,0 +1,29 @@
+google-api.el
+  feature google-api
+  customization group google-api
+  abstract class google-api-token
+    class slots api-url auth-url token-url
+    initargs :client-id :client-secret :scope :token (default nil)
+    predicate google-api-token-p
+  (google-api-parse-discovery text)
+  (google-api-read-discovery-file file)
+  (google-api-fetch-discovery url &key (timeout 30))
+  (google-api-generate-methods document &key endpoint method-ids)
+    sorted alist of (method-id . function)
+    generated (&optional params &key (body nil body-p) token callback (timeout 30))
+    synchronous decoded data or asynchronous request response
+    callback (data condition)
+  condition google-api-error
+    google-api-discovery-error
+    google-api-parameter-error
+    google-api-http-error
+    google-api-transport-error
+    google-api-json-error
+
+google-calendar-api.el
+  feature google-calendar-api
+  class and constructor google-api-calendar-token extends google-api-token
+    inherited initargs, default scope https://www.googleapis.com/auth/calendar
+    predicate google-api-calendar-token-p
+  obsolete constructor and type google-calendar-api-token
+  obsolete predicate google-calendar-api-token-p
