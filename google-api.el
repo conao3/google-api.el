@@ -304,17 +304,29 @@ TIMEOUT is in seconds.  To parse a local file, use
   (let* ((verb (gethash "httpMethod" method))
          (path (gethash "path" method))
          (definitions (copy-hash-table shared))
-         (case-fold-search nil))
+         (case-fold-search nil)
+         path-names
+         (strip-variable (lambda (expression)
+                           (push (match-string 2 expression) path-names)
+                           "")))
     (unless (and (stringp verb) (string-match-p "\\`[A-Z]+\\'" verb)
                  (stringp path)
                  (not (string-match-p "[?#[:space:][:cntrl:]\\\\]" path))
                  (not (string-match-p "[{}]"
                                       (replace-regexp-in-string
-                                       google-api--path-variable "" path))))
+                                       google-api--path-variable strip-variable path))))
       (signal 'google-api-discovery-error '("Invalid HTTP method or path template")))
     (maphash (lambda (name value)
                (puthash name (google-api--object value name) definitions))
              (google-api--object (gethash "parameters" method) "parameters"))
+    (maphash
+     (lambda (name definition)
+       (when (and (eq t (gethash "required" definition))
+                  (equal "path" (gethash "location" definition))
+                  (not (member name path-names)))
+         (signal 'google-api-discovery-error
+                 (list (format "Required parameter %s missing from path %s" name path)))))
+     definitions)
     (cl-function
      (lambda (&optional params &key (body nil body-p) token callback (timeout 30))
        (google-api--validate-parameters params)

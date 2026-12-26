@@ -170,6 +170,25 @@
     (:cort-error google-api-parameter-error
      (google-api-test--call-method '(("id" . "x") ("unknown" . "y"))))))
 
+(defconst google-api-test--path-discovery
+  "{\"baseUrl\":\"https://example.org\",
+    \"parameters\":{\"id\":{\"location\":\"path\",\"required\":true}},
+    \"methods\":{
+      \"bad\":{\"id\":\"bad\",\"httpMethod\":\"GET\",\"path\":\"items/{Id}\"},
+      \"query\":{\"id\":\"query\",\"httpMethod\":\"GET\",\"path\":\"items\",
+        \"parameters\":{\"id\":{\"location\":\"query\",\"required\":true}}},
+      \"simple\":{\"id\":\"simple\",\"httpMethod\":\"GET\",\"path\":\"items/{id}\"},
+      \"reserved\":{\"id\":\"reserved\",\"httpMethod\":\"GET\",\"path\":\"items/{+id}\"}}}")
+
+(cort-deftest google-api-required-path
+              '((:cort-error google-api-discovery-error
+                             (google-api-generate-methods
+                              (google-api-parse-discovery google-api-test--path-discovery)))
+                (:equal (mapcar #'car (google-api-generate-methods
+                                       (google-api-parse-discovery google-api-test--path-discovery)
+                                       :method-ids '("simple" "reserved" "query")))
+                        '("query" "reserved" "simple"))))
+
 (defun google-api-test--call-method (parameters)
   (let* ((doc (google-api-parse-discovery
                "{\"baseUrl\":\"http://127.0.0.1/old\",
